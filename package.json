@@ -18,7 +18,8 @@
   "scripts": {
     "start": "node bin/server.js",
     "settings": "node bin/settings-server.js",
-    "mcp": "node bin/mcp-server.js"
+    "mcp": "node bin/mcp-server.js",
+    "test": "node --test"
   },
   "type": "module",
   "version": "1.0.0",
