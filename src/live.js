@@ -1,4 +1,5 @@
 import { applyCorrections, assessSpeaker, assessTranscriptSegment, matchParticipantName, resolveFuzzyDue, scoreCaptionConfidence, stripTranscriptMarkers } from "./quality.js";
+import { annotateCandidateWithMl, mlDropsAsNarration } from "./ml.js";
 const DAY = 86400000;
 const NUMBER_WORDS = { a:1, an:1, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, fifteen:15, twenty:20, thirty:30, forty:40, fortyfive:45, "forty-five":45, fifty:50, sixty:60, ninety:90 };
 const DISCOURSE = new Set(["yeah","okay","ok","so","right","sorry","well","um","uh","cool","fabulous","excellent","wood","thanks","thank","now","then","actually","basically","maybe","probably","we","i","you","they","it","he","she","this","that","there"]);
@@ -253,6 +254,8 @@ export function extractAllFromUtterance({ speaker, text, at = new Date(), partic
   const seen = new Set();
   return out.filter((c)=>{
     if (c.type === "action" && isNarrationOrProcedural(c.title, c.sourceText)) return false;
+    annotateCandidateWithMl(c);
+    if (mlDropsAsNarration(c)) return false;
     const k=`${c.type}|${c.owner}|${c.title.toLowerCase()}`; if(seen.has(k)) return false; seen.add(k); return true;
   });
 }
@@ -293,7 +296,7 @@ export class LiveMeetingAnalyzer {
     return fresh[0] || null;
   }
   ingestMany(segments) { return segments.map((s) => this.ingest(s)).filter(Boolean); }
-  readyTasks() { return this.candidates.filter((c) => c.type === "action" && c.owner && c.due && c.explicitDue && !c.needsReview); }
+  readyTasks() { return this.candidates.filter((c) => c.type === "action" && c.owner && c.due && c.explicitDue && !c.needsReview && (c.byokVerified || (c.ml?.actionProbability ?? 0) >= (c.ml?.threshold ?? 0.55))); }
   needsReview() { return this.candidates.filter((c) => c.needsReview); }
   decisions() { return this.candidates.filter((c) => c.type === "decision"); }
   summary() {
@@ -302,6 +305,9 @@ export class LiveMeetingAnalyzer {
       actions: this.candidates.filter((c)=>c.type==="action").length,
       decisions: this.decisions().length,
       ready: this.readyTasks().length, needsReview: this.needsReview().length,
+      mlAction: this.candidates.filter((c)=>c.ml?.label==="action").length,
+      mlNarration: this.candidates.filter((c)=>c.ml?.label==="narration").length,
+      mlUncertain: this.candidates.filter((c)=>c.ml?.uncertain).length,
       lowQualitySegments: this.transcript.filter((s) => s.quality.quality === "low").length,
       correctionsApplied: this.transcript.reduce((n, s) => n + s.quality.correctionsApplied.length, 0),
       unknownConfidenceSegments: this.transcript.filter((s)=>s.quality.confidenceSource==="defaulted").length,

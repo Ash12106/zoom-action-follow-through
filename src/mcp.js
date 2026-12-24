@@ -7,6 +7,7 @@ import {
 import { LiveMeetingAnalyzer } from "./live.js";
 import { cleanTranscriptSegments } from "./quality.js";
 import { ExternalAiConnector, aiConfigFromEnv } from "./ai.js";
+import { classifyActionVsNarration, ML_MODEL_INFO } from "./ml.js";
 
 const objectSchema = (properties = {}, required = []) => ({
   type: "object",
@@ -50,6 +51,13 @@ export const MCP_TOOLS = [
       participants: { type: "array", items: { type: "string" } },
       corrections: { type: "object" },
     }, ["segments"]),
+  },
+  {
+    name: "classify_action_narration",
+    description: "Local ML (TF-IDF logistic regression, no API key) classifying meeting sentences as action commitment vs narration, with probability and top features. Uncertain band should go to reviewer or company BYOK AI.",
+    inputSchema: objectSchema({
+      texts: { type: "array", items: { type: "string" } },
+    }, ["texts"]),
   },
   {
     name: "propose_follow_up",
@@ -168,6 +176,9 @@ export class McpServer {
         });
         return { segments, needsReview: segments.filter((s) => s.needsReview).length };
       }
+      case "classify_action_narration":
+        return { model: { version: ML_MODEL_INFO.version, kind: ML_MODEL_INFO.kind, threshold: ML_MODEL_INFO.threshold },
+          results: (args.texts || []).map((text) => ({ text, ...classifyActionVsNarration(text) })) };
       case "propose_follow_up":
         return proposeFollowUp(args);
       case "edit_follow_up":

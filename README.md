@@ -33,6 +33,22 @@ console.log(live.readyTasks(), live.needsReview(), live.summary());
 
 Duplicate caption segments are ignored. Decisions and explicit commitments become candidates in real time for host-panel confirmation.
 
+## ML action-vs-narration classifier (local, no API key)
+
+A small TF-IDF + logistic-regression model (`src/ml.js`, weights in `src/ml-model.json`, ~80 KB, zero dependencies) scores every action candidate: real future commitment vs meeting narration/procedure ("I will present the slides", "let me show the agenda", scoring, greetings). It was trained on public QMSum meeting transcripts with weak-supervision labels (QMSum has no action-item ground truth, so held-out metrics measure agreement with those labels on unseen meetings, not human-judged precision: F1 0.90, AUC 0.994 on held-out meetings). On the same 50-transcript QMSum set used for regression testing, the reviewer queue dropped from 227 to 97 candidates with 0 false ready tasks and all 5 manually checked ground-truth assignments retained.
+
+Behaviour: probability < 0.30 with no due date is dropped as narration; below the model threshold (0.60) a candidate is forced into `needsReview()`; `readyTasks()` requires ML probability at/above threshold or BYOK company-AI verification, on top of owner + explicit due. The uncertain band (0.35-0.65) can be sent to the company's own AI via `classifyWithByokFallback(candidates, aiConnector)`; without BYOK it simply stays in the reviewer queue. No developer key is used at any point.
+
+```js
+import { classifyActionVsNarration } from "./src/index.js";
+classifyActionVsNarration("Priya will ship pricing by tomorrow");
+// { label: "action", actionProbability: 0.99, topFeatures: [...] }
+classifyActionVsNarration("I will present the slides now");
+// { label: "narration", actionProbability: 0.02, ... }
+```
+
+MCP exposes this as `classify_action_narration`.
+
 ## Caption and transcript quality
 
 Live captions are often wrong: names get misheard, dates blur, speakers get mixed up. This core never silently trusts a bad caption.
@@ -140,7 +156,7 @@ Example MCP client configuration:
 }
 ```
 
-MCP tools: `list_connectors`, `analyze_live_meeting`, `clean_transcript`, `cleanup_transcript_ai`, `propose_follow_up`, `edit_follow_up`, `review_follow_up`, `commit_follow_up`, `jira_create_tasks`, `calendar_create_event`, and `workflow_send_event`.
+MCP tools: `list_connectors`, `analyze_live_meeting`, `clean_transcript`, `cleanup_transcript_ai`, `classify_action_narration`, `propose_follow_up`, `edit_follow_up`, `review_follow_up`, `commit_follow_up`, `jira_create_tasks`, `calendar_create_event`, and `workflow_send_event`.
 
 Typical flow: `analyze_live_meeting` -> reviewer uses `edit_follow_up` if needed -> `review_follow_up` with `approve` -> `commit_follow_up` with `target: "jira"` or `"workflow"`, optionally `createZoomMeeting: true` and `createCalendarEvent: true`. Unapproved proposals cannot be committed.
 
@@ -281,7 +297,9 @@ src/reminders.js   due-now checks and reminder planning
 src/exporters.js   Jira, Asana, Trello, Slack payload builders
 src/live.js        live caption analysis, candidate extraction, review queue
 src/quality.js     caption confidence, corrections, fuzzy names/dates, diarization
-src/ai.js          BYOK external AI connector (OpenAI-compatible)
+src/ml.js          local ML action-vs-narration classifier (TF-IDF logistic)
+src/ml-model.json  trained model weights (public QMSum, weak labels)
+src/ai.js          BYOK external AI connector (OpenAI-compatible) + ML fallback
 src/workflow.js    Jira/Asana/Trello/Slack/webhook import
 src/followup.js    follow-up proposal, reviewer approval, Zoom/Jira/workflow commit
 src/connectors.js  Jira, calendar, workflow, Zoom connector registry
