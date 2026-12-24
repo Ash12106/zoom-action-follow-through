@@ -4,7 +4,7 @@
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
-![Tests](https://img.shields.io/badge/tests-23%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-39%20passing-brightgreen)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-blue)
 
 Every team has lived this: a Zoom call ends with clear decisions, a summary lands in a doc nobody reopens, and two weeks later the same items are discussed again because nobody owned them. AI notetakers are good at writing down what was said. They are not trackers.
@@ -49,6 +49,97 @@ console.log(live.readyTasks(), live.needsReview(), live.summary());
 ```
 
 Duplicate caption segments are ignored. Decisions and explicit commitments become candidates in real time for host-panel confirmation.
+
+## Follow-up meeting proposal and reviewer approval
+
+Yes: the live meeting can propose its own follow-up, but nothing is booked or imported until a reviewer approves it.
+
+1. **Propose.** `proposeFollowUpFromLive` listens for phrases such as "schedule a follow-up next week at 3pm for 45 minutes", "meet again on Friday", or "reconvene in 7 days". It builds title, start/end, duration, timezone, attendees, agenda from open tasks, and the task list. If no date is stated, it proposes one day after the latest task due date, or 7 days later when there is no due date. The proposal explains which rule it used.
+2. **Review/edit.** A reviewer can change date, duration, title, attendees, agenda, and tasks with `editFollowUpProposal`, then approve, reject, or request changes with `reviewFollowUpProposal`. Approval is blocked when the meeting is in the past, has no attendees, or any task lacks an owner or due date. Every proposal, edit, decision, and commit is kept in an audit trail.
+3. **Commit.** Only an approved proposal can be committed. `commitApprovedFollowUp` can optionally create the Zoom meeting with the company's Zoom access token or a host callback, then commits the meeting date and every task to Jira, or sends one approved meeting + tasks payload to a company workflow webhook. Asana, Trello, and Slack targets receive the meeting as a dated item plus the tasks.
+
+```js
+import {
+  proposeFollowUpFromLive,
+  editFollowUpProposal,
+  reviewFollowUpProposal,
+  commitApprovedFollowUp,
+} from "./src/index.js";
+
+let proposal = proposeFollowUpFromLive(live, { title: "Launch sync", timezone: "Asia/Kolkata" });
+proposal = editFollowUpProposal(proposal, { startsAt: "2027-01-05T15:00:00+05:30" }, { reviewer: "Ash" });
+proposal = reviewFollowUpProposal(proposal, { decision: "approve", reviewer: "Ash" });
+
+const committed = await commitApprovedFollowUp(proposal, {
+  target: "jira", // or "webhook" | "asana" | "trello" | "slack"
+  config: {
+    baseUrl: process.env.JIRA_BASE_URL,
+    email: process.env.JIRA_EMAIL,
+    apiToken: process.env.JIRA_API_TOKEN,
+    projectKey: process.env.JIRA_PROJECT_KEY,
+    createZoomMeeting: true,
+    zoomAccessToken: process.env.ZOOM_ACCESS_TOKEN, // company token, BYOK
+  },
+});
+```
+
+`toZoomMeetingPayload` and `toICS` are also exported for hosts that create the Zoom meeting or calendar invite themselves. Company credentials stay in the company environment and are never included in Jira, webhook, calendar, or audit payloads.
+
+## Connectors and MCP server
+
+The same core is exposed through connectors and a dependency-free MCP server over stdio JSON-RPC.
+
+Connectors:
+
+- **Jira**: create tasks, create the approved follow-up meeting issue, commit meeting + tasks.
+- **Calendar**: create ICS, Google Calendar and Outlook links, or send the event to a company calendar webhook.
+- **Workflow**: send events and approved meeting + tasks to a company webhook.
+- **Zoom**: create the approved follow-up meeting with the company's Zoom access token.
+
+Credentials are read only from the MCP server environment. Tool arguments containing API keys, tokens, secrets, passwords, or authorization fields are rejected. `list_connectors` reports configuration status without returning credential values.
+
+Run the MCP server:
+
+```bash
+cp .env.example .env
+# fill company Jira/calendar/workflow/Zoom values in the server environment
+npm run mcp
+```
+
+Example MCP client configuration:
+
+```json
+{
+  "mcpServers": {
+    "zoom-action-follow-through": {
+      "command": "node",
+      "args": ["/absolute/path/to/zoom-action-follow-through/bin/mcp-server.js"],
+      "env": {
+        "JIRA_BASE_URL": "https://your-company.atlassian.net",
+        "JIRA_EMAIL": "you@company.example",
+        "JIRA_API_TOKEN": "<redacted>",
+        "JIRA_PROJECT_KEY": "OPS",
+        "WORKFLOW_WEBHOOK_URL": "https://company.example/workflow",
+        "CALENDAR_WEBHOOK_URL": "https://company.example/calendar",
+        "ZOOM_ACCESS_TOKEN": "<redacted>"
+      }
+    }
+  }
+}
+```
+
+MCP tools: `list_connectors`, `analyze_live_meeting`, `propose_follow_up`, `edit_follow_up`, `review_follow_up`, `commit_follow_up`, `jira_create_tasks`, `calendar_create_event`, and `workflow_send_event`.
+
+Typical flow: `analyze_live_meeting` -> reviewer uses `edit_follow_up` if needed -> `review_follow_up` with `approve` -> `commit_follow_up` with `target: "jira"` or `"workflow"`, optionally `createZoomMeeting: true` and `createCalendarEvent: true`. Unapproved proposals cannot be committed.
+
+Programmatic connector use:
+
+```js
+import { connectorsFromEnv } from "./src/index.js";
+const connectors = connectorsFromEnv(process.env);
+console.log(connectors.list());
+const calendar = connectors.get("calendar").createEvent(approvedProposal);
+```
 
 ## External AI API (BYOK, company AI)
 
@@ -143,8 +234,12 @@ src/exporters.js   Jira, Asana, Trello, Slack payload builders
 src/live.js        live caption analysis, candidate extraction, review queue
 src/ai.js          BYOK external AI connector (OpenAI-compatible)
 src/workflow.js    Jira/Asana/Trello/Slack/webhook import
+src/followup.js    follow-up proposal, reviewer approval, Zoom/Jira/workflow commit
+src/connectors.js  Jira, calendar, workflow, Zoom connector registry
+src/mcp.js         MCP tools and JSON-RPC handler
+bin/mcp-server.js  stdio MCP server
 src/index.js       public exports
-test/              node:test suites, one per module (23 tests)
+test/              node:test suites, one per module (39 tests)
 examples/demo.js   runnable end-to-end demo
 ```
 
@@ -156,6 +251,7 @@ Requires Node 18 or later. Zero dependencies.
 - Workflow import is implemented; reminder delivery remains host-scheduled.
 - No owner identity resolution across services (Jira accountId, Asana gid, Trello member id, Slack user id). The host passes those in.
 - No recurring-meeting discovery. The host says which meeting is next.
+- Follow-up dates are proposals until reviewer approval; calendar availability/conflict checking is host/company workflow responsibility.
 
 ## Roadmap
 

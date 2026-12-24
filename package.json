@@ -1,10 +1,12 @@
 {
-  "description": "Live Zoom meeting analysis, BYOK external AI task extraction, and Jira/company workflow import.",
+  "description": "Live Zoom meeting analysis, follow-up review, connectors, MCP server, BYOK AI, and Jira/calendar/workflow import.",
   "engines": {
     "node": ">=18"
   },
   "exports": {
-    ".": "./src/index.js"
+    ".": "./src/index.js",
+    "./mcp": "./src/mcp.js",
+    "./connectors": "./src/connectors.js"
   },
   "license": "MIT",
   "main": "src/index.js",
@@ -12,8 +14,12 @@
   "scripts": {
     "demo": "node examples/demo.js",
     "test": "node --test",
-    "demo:live": "node examples/live-demo.js"
+    "demo:live": "node examples/live-demo.js",
+    "mcp": "node bin/mcp-server.js"
   },
   "type": "module",
-  "version": "0.2.0"
+  "version": "0.4.0",
+  "bin": {
+    "zoom-action-follow-through-mcp": "bin/mcp-server.js"
+  }
 }
