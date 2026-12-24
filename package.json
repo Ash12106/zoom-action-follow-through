@@ -1,25 +1,29 @@
 {
-  "description": "Live Zoom meeting analysis with local ML action-vs-narration classifier, encrypted company AI/connector settings, caption quality handling, follow-up review, MCP, BYOK AI, and Jira/calendar/workflow import.",
+  "description": "Production Zoom meeting follow-through: live analysis, local ML, reviewer queue, auth/DB, encrypted BYOK settings, connectors/MCP, optional Phantom speaker-extraction sidecar.",
   "engines": {
-    "node": ">=18"
+    "node": ">=22.5"
   },
   "exports": {
     ".": "./src/index.js",
     "./mcp": "./src/mcp.js",
     "./connectors": "./src/connectors.js",
-    "./settings": "./src/settings.js"
+    "./settings": "./src/settings.js",
+    "./phantom": "./src/phantom.js",
+    "./server": "./src/server.js",
+    "./db": "./src/db.js"
   },
   "license": "MIT",
   "main": "src/index.js",
   "name": "zoom-action-follow-through",
   "scripts": {
-    "mcp": "node bin/mcp-server.js",
+    "start": "node bin/server.js",
     "settings": "node bin/settings-server.js",
-    "start": "node bin/settings-server.js"
+    "mcp": "node bin/mcp-server.js"
   },
   "type": "module",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "bin": {
+    "zoom-action-follow-through": "bin/server.js",
     "zoom-action-follow-through-mcp": "bin/mcp-server.js",
     "zoom-action-follow-through-settings": "bin/settings-server.js"
   },
@@ -28,6 +32,12 @@
     "bin",
     "public",
     "README.md",
-    ".env.example"
+    ".env.example",
+    "SECURITY.md",
+    "PRIVACY.md",
+    "DEPLOYMENT.md",
+    "THIRD_PARTY_NOTICES.md",
+    "Dockerfile",
+    "docker-compose.yml"
   ]
 }

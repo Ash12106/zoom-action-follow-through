@@ -3,14 +3,30 @@
 **Meeting summaries don't finish tasks. Owners and due dates do.**
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
-![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
+![Node](https://img.shields.io/badge/node-%3E%3D22.5-brightgreen)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-blue)
 
 Every team has lived this: a Zoom call ends with clear decisions, a summary lands in a doc nobody reopens, and two weeks later the same items are discussed again because nobody owned them. AI notetakers are good at writing down what was said. They are not trackers.
 
 This is the follow-through core that sits after the summary. It captures each decision with a named owner and a due date, carries unfinished items into the next recurring meeting so they cannot quietly die, works out which reminders are due, and builds ready-to-send payloads for Jira, Asana, Trello, and Slack.
 
-It is a small, dependency-free Node library (the engine a Zoom app, bot, or script hosts), not a hosted product. Live captions/transcript segments stream into the analyzer during the meeting. Optional external AI and workflow import use company-supplied credentials only (BYOK). No Ash/developer API keys are bundled, required, or stored.
+v1.0 is a production server plus library/MCP core: auth, tenant database, reviewer queue UI, encrypted BYOK settings, monitoring, privacy endpoints, and an optional Phantom speaker-extraction sidecar. See DEPLOYMENT.md. Live captions/transcript segments stream into the analyzer during the meeting. Optional external AI and workflow import use company-supplied credentials only (BYOK). No Ash/developer API keys are bundled, required, or stored.
+
+## Production server (v1.0)
+
+```bash
+export SETTINGS_MASTER_KEY="$(node -e "import('./src/settings.js').then(m=>console.log(m.generateMasterKey()))")"
+npm start   # app + reviewer queue at http://localhost:8787, settings at /settings
+# or: docker compose up --build
+```
+
+Auth (scrypt + hashed sessions), owner/admin/member/viewer RBAC, tenant-scoped
+SQLite (WAL), reviewer approve/reject/edit queue, commit-approved to
+Jira/workflow, `/healthz` `/readyz` `/metrics`, privacy export/delete,
+retention purge. Optional Phantom sidecar (`PHANTOM_ENABLED=true`) separates
+overlapping speakers from consented recordings post-meeting; unconfirmed
+identities stay in review. Full guide: [DEPLOYMENT.md](DEPLOYMENT.md) ·
+[SECURITY.md](SECURITY.md) · [PRIVACY.md](PRIVACY.md)
 
 ## Install
 
