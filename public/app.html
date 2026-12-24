@@ -1,0 +1,55 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zoom Action Follow-Through</title><style>
+*{box-sizing:border-box}body{font-family:Inter,system-ui,sans-serif;margin:0;background:#f4f6fb;color:#172033}
+main{max-width:980px;margin:auto;padding:28px 18px 60px}h1{font-size:clamp(28px,5vw,42px);margin:8px 0}
+.card{background:#fff;border:1px solid #dfe5f2;border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 8px 28px #17203312}
+label{display:block;font-size:13px;font-weight:700;margin:12px 0 6px}input,textarea,select{width:100%;padding:12px;border:1px solid #cbd5e6;border-radius:10px;font:inherit}
+button{border:0;border-radius:10px;padding:11px 16px;font-weight:750;cursor:pointer;background:#e8edf8;color:#172033;margin:6px 6px 0 0}
+button.primary{background:#2563eb;color:#fff}button.ok{background:#dcfce7;color:#166534}button.bad{background:#fee2e2;color:#991b1b}
+.note{color:#5b657a;line-height:1.55;font-size:14px}.status{font-weight:700;min-height:22px}.err{color:#b91c1c}.good{color:#15803d}
+.badge{display:inline-block;padding:4px 9px;border-radius:999px;background:#e0e7ff;color:#3730a3;font-size:12px;font-weight:800}
+pre{white-space:pre-wrap;background:#0f172a;color:#e2e8f0;border-radius:12px;padding:14px;overflow:auto}
+</style></head><body><main>
+<span class="badge">Production workspace</span><h1>Meeting follow-through</h1>
+<p class="note">Live transcript → owned tasks → reviewer approval → Jira/workflow. Nothing commits without approval. <a href="/settings">Company AI &amp; connector settings</a></p>
+<p id="status" class="status" role="status"></p>
+
+<section class="card" id="authCard"><h2>Sign in / create workspace</h2>
+<label>Workspace ID (login only)</label><input id="tenant" autocomplete="off" placeholder="ws-xxxxxxxx">
+<label>Workspace name (register only)</label><input id="wsName" placeholder="Acme">
+<label>Email</label><input id="email" type="email" autocomplete="username">
+<label>Password (10+ characters)</label><input id="password" type="password" autocomplete="current-password">
+<button class="primary" id="login">Sign in</button><button id="register">Create workspace</button><button id="logout">Sign out</button>
+<p class="note" id="me"></p></section>
+
+<section class="card"><h2>Analyze meeting</h2>
+<label>Title</label><input id="title" placeholder="Launch sync">
+<label>Participants (comma separated)</label><input id="participants" placeholder="Priya, Rahul, Ash">
+<label>Transcript segments — one per line, “Name: text”</label>
+<textarea id="transcript" rows="7" placeholder="Priya: I will ship the pricing page by Friday.&#10;Rahul: Let us meet again next week at 3pm for 45 minutes."></textarea>
+<label><input type="checkbox" id="consent" style="width:auto"> Participants consented to recording/transcript processing</label>
+<button class="primary" id="analyze">Analyze</button><pre id="analysis" hidden></pre></section>
+
+<section class="card"><h2>Reviewer queue</h2>
+<button id="loadReview">Load pending</button><button class="primary" id="commit">Commit approved tasks to Jira</button>
+<div id="queue"></div></section>
+</main><script>
+const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(path,opts={}){const r=await fetch(path,{headers:{'content-type':'application/json'},...opts});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Request failed');return d}
+function say(msg,ok=true){$('#status').textContent=msg;$('#status').className='status '+(ok?'good':'err')}
+async function me(){try{const d=await api('/api/me');$('#me').textContent=`Signed in: ${d.user.email} · ${d.user.role} · workspace ${d.tenantId}`;$('#tenant').value=d.tenantId}catch{$('#me').textContent='Not signed in.'}}
+$('#register').onclick=async()=>{try{const d=await api('/api/auth/register',{method:'POST',body:JSON.stringify({name:$('#wsName').value,ownerEmail:$('#email').value,ownerPassword:$('#password').value})});$('#tenant').value=d.tenantId;say('Workspace created: '+d.tenantId);me()}catch(e){say(e.message,false)}};
+$('#login').onclick=async()=>{try{await api('/api/auth/login',{method:'POST',body:JSON.stringify({tenantId:$('#tenant').value,email:$('#email').value,password:$('#password').value})});say('Signed in.');me();loadReview()}catch(e){say(e.message,false)}};
+$('#logout').onclick=async()=>{await api('/api/auth/logout',{method:'POST',body:'{}'});say('Signed out.');me()};
+$('#analyze').onclick=async()=>{try{const segments=$('#transcript').value.split('\n').filter(Boolean).map(line=>{const i=line.indexOf(':');return i>0?{speaker:line.slice(0,i).trim(),text:line.slice(i+1).trim()}:{text:line}});
+const d=await api('/api/meetings/analyze',{method:'POST',body:JSON.stringify({title:$('#title').value,consent:$('#consent').checked,participants:$('#participants').value.split(',').map(s=>s.trim()).filter(Boolean),segments})});
+$('#analysis').hidden=false;$('#analysis').textContent=JSON.stringify(d.analysis,null,2);say('Analyzed. Review queue updated.');loadReview()}catch(e){say(e.message,false)}};
+async function loadReview(){try{const d=await api('/api/review');$('#queue').innerHTML=d.items.length?d.items.map(r=>`<div class="card"><span class="badge">${esc(r.kind)}</span>
+<p><b>${esc(r.item.title||r.item.proposal?.title||'Follow-up proposal')}</b></p><p class="note">${esc(r.item.owner||'')} ${esc(r.item.due||r.item.proposal?.startsAt||'')} ${(r.item.reviewReasons||[]).map(esc).join(' · ')}</p>
+<button class="ok" data-decide="approved" data-id="${r.id}">Approve</button><button class="bad" data-decide="rejected" data-id="${r.id}">Reject</button>
+<button data-decide="changes_requested" data-id="${r.id}">Request changes</button></div>`).join(''):'<p class="note">Queue empty.</p>';
+document.querySelectorAll('[data-decide]').forEach(b=>b.onclick=async()=>{try{await api(`/api/review/${b.dataset.id}/decide`,{method:'POST',body:JSON.stringify({decision:b.dataset.decide})});say('Decision saved.');loadReview()}catch(e){say(e.message,false)}})}catch(e){say(e.message,false)}}
+$('#loadReview').onclick=loadReview;
+$('#commit').onclick=async()=>{try{const d=await api('/api/review/commit-approved',{method:'POST',body:JSON.stringify({target:'jira'})});say(`Committed ${d.committed} task(s).`)}catch(e){say(e.message,false)}};
+me();
+</script></body></html>

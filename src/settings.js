@@ -34,6 +34,9 @@ export const CONNECTOR_DEFINITIONS = Object.freeze({
   trello: { name: "Trello", fields: {
     listId: { type: "text", required: true }, apiKey: { type: "secret", required: true },
     token: { type: "secret", required: true } } },
+  phantom: { name: "Phantom speaker extraction (optional sidecar)", fields: {
+    baseUrl: { type: "url", required: true, default: "http://127.0.0.1:8790" },
+    apiKey: { type: "secret", required: false } } },
   mcp: { name: "Custom MCP server", fields: {
     url: { type: "url", required: true }, authorization: { type: "secret", required: false } } },
 });
@@ -221,6 +224,7 @@ export function testRequest(connectorId, c) {
     case "trello": return get(`https://api.trello.com/1/members/me?key=${encodeURIComponent(c.apiKey)}&token=${encodeURIComponent(c.token)}`);
     case "workflow": return { url: c.url, options: { method: "POST", headers: { "content-type": "application/json", ...bearer(c.authorization) }, body: JSON.stringify({ event: "connection.test", source: "zoom-action-follow-through" }) } };
     case "calendar": return { url: c.webhookUrl, options: { method: "POST", headers: { "content-type": "application/json", ...bearer(c.authorization) }, body: JSON.stringify({ event: "connection.test", source: "zoom-action-follow-through" }) } };
+    case "phantom": return get(`${c.baseUrl}/health`, bearer(c.apiKey));
     case "mcp": return get(c.url, { accept: "application/json, text/event-stream", ...bearer(c.authorization) });
     default: throw new SettingsError(`Unknown connector: ${connectorId}`, 404);
   }

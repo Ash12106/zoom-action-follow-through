@@ -18,3 +18,8 @@ export {detectFollowUpIntent,proposeFollowUp,proposeFollowUpFromLive,editFollowU
 export {JiraConnector,CalendarConnector,WorkflowConnector,ZoomConnector,ConnectorRegistry,connectorsFromEnv,assertNoSecrets} from "./connectors.js";
 export {McpServer,createMcpServer,MCP_TOOLS} from "./mcp.js";
 export {CompanySettingsService,MemorySettingsStorage,FileSettingsStorage,SecretBox,createSettingsApi,createSettingsServer,CONNECTOR_DEFINITIONS,ROLE_PERMISSIONS,SETTINGS_ROLES,generateMasterKey} from "./settings.js";
+export { PhantomConnector, PhantomError, phantomConfigFromEnv, normalizePhantomResult } from "./phantom.js";
+export { ProductionDb } from "./db.js";
+export { hashPassword, verifyPassword, assertPermission as assertActorPermission, RateLimiter, ROLES, PERMISSIONS } from "./auth.js";
+export { createProductionApp } from "./server.js";
+export { Metrics, createLogger, redact } from "./monitoring.js";

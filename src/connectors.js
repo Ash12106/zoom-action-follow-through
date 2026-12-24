@@ -1,5 +1,7 @@
 import { commitApprovedFollowUp, toFollowUpJiraPayload, toICS, toZoomMeetingPayload } from "./followup.js";
 import { importTasks } from "./workflow.js";
+import { PhantomConnector, phantomConfigFromEnv } from "./phantom.js";
+export { PhantomConnector } from "./phantom.js";
 
 const SECRET_FIELDS = /(api[_-]?key|token|secret|password|authorization)/i;
 
@@ -215,6 +217,7 @@ export function connectorsFromEnv(env = process.env, fetchImpl = globalThis.fetc
       url: env.WORKFLOW_WEBHOOK_URL,
       headers: env.WORKFLOW_WEBHOOK_AUTH ? { authorization: env.WORKFLOW_WEBHOOK_AUTH } : {},
     }, fetchImpl),
+    new PhantomConnector(phantomConfigFromEnv(env), fetchImpl),
     new ZoomConnector({
       accessToken: env.ZOOM_ACCESS_TOKEN,
       baseUrl: env.ZOOM_BASE_URL,

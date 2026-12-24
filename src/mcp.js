@@ -8,6 +8,7 @@ import { LiveMeetingAnalyzer } from "./live.js";
 import { cleanTranscriptSegments } from "./quality.js";
 import { ExternalAiConnector, aiConfigFromEnv } from "./ai.js";
 import { classifyActionVsNarration, ML_MODEL_INFO } from "./ml.js";
+import { PhantomConnector, phantomConfigFromEnv } from "./phantom.js";
 
 const objectSchema = (properties = {}, required = []) => ({
   type: "object",
@@ -117,6 +118,20 @@ export const MCP_TOOLS = [
     }, ["proposal"]),
   },
   {
+    name: "phantom_health",
+    description: "Health of the optional Phantom speaker-extraction sidecar (disabled unless PHANTOM_ENABLED=true).",
+    inputSchema: objectSchema(),
+  },
+  {
+    name: "extract_speakers",
+    description: "Post-meeting Phantom sidecar: separate overlapping speakers from a consented recording into speaker-attributed transcript segments. Unconfirmed identities stay needsReview. Requires consent:true.",
+    inputSchema: objectSchema({
+      recordingUrl: { type: "string" }, recordingPath: { type: "string" },
+      meetingId: { type: "string" }, participants: { type: "array", items: { type: "string" } },
+      consent: { type: "boolean" }, language: { type: "string" },
+    }, ["consent"]),
+  },
+  {
     name: "workflow_send_event",
     description: "Send a non-secret event payload to the configured company workflow webhook.",
     inputSchema: objectSchema({
@@ -134,7 +149,8 @@ function textResult(value) {
 }
 
 export class McpServer {
-  constructor({ connectors = connectorsFromEnv(), name = "zoom-action-follow-through", version = "0.5.0", ai = null, env = process.env } = {}) {
+  constructor({ connectors = connectorsFromEnv(), name = "zoom-action-follow-through", version = "1.0.0", ai = null, env = process.env, phantom = null } = {}) {
+    this.phantom = phantom || new PhantomConnector(phantomConfigFromEnv(env));
     this.connectors = connectors;
     this.ai = ai;
     this.env = env;
@@ -222,6 +238,10 @@ export class McpServer {
         return args.sendWebhook
           ? this.connectors.get("calendar").sendEvent(args.proposal, { zoomJoinUrl: args.zoomJoinUrl })
           : this.connectors.get("calendar").createEvent(args.proposal, { zoomJoinUrl: args.zoomJoinUrl });
+      case "phantom_health":
+        return this.phantom.health();
+      case "extract_speakers":
+        return this.phantom.extractSpeakers(args);
       case "workflow_send_event":
         return this.connectors.get("workflow").sendEvent(args.event, args.payload || {});
       default:

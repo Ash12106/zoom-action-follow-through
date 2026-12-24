@@ -1,0 +1,21 @@
+services:
+  app:
+    build: .
+    ports: ["8787:8787"]
+    environment:
+      SETTINGS_MASTER_KEY: ${SETTINGS_MASTER_KEY:?set in .env / secret manager}
+      COOKIE_SECURE: "true"
+      RETENTION_DAYS: "90"
+      PHANTOM_ENABLED: "${PHANTOM_ENABLED:-false}"
+      PHANTOM_BASE_URL: "${PHANTOM_BASE_URL:-http://phantom:8790}"
+    volumes: ["app-data:/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8787/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  # Optional Phantom sidecar: build/run Tech-Side-Quest/phantom separately and
+  # point PHANTOM_BASE_URL at it. Disabled by default; see DEPLOYMENT.md.
+volumes:
+  app-data:
