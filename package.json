@@ -1,12 +1,13 @@
 {
-  "description": "Live Zoom meeting analysis with caption quality handling, follow-up review, connectors, MCP server, BYOK AI, and Jira/calendar/workflow import.",
+  "description": "Live Zoom meeting analysis with encrypted company AI/connector settings, caption quality handling, follow-up review, MCP, BYOK AI, and Jira/calendar/workflow import.",
   "engines": {
     "node": ">=18"
   },
   "exports": {
     ".": "./src/index.js",
     "./mcp": "./src/mcp.js",
-    "./connectors": "./src/connectors.js"
+    "./connectors": "./src/connectors.js",
+    "./settings": "./src/settings.js"
   },
   "license": "MIT",
   "main": "src/index.js",
@@ -15,11 +16,13 @@
     "demo": "node examples/demo.js",
     "test": "node --test",
     "demo:live": "node examples/live-demo.js",
-    "mcp": "node bin/mcp-server.js"
+    "mcp": "node bin/mcp-server.js",
+    "settings": "node bin/settings-server.js"
   },
   "type": "module",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "bin": {
-    "zoom-action-follow-through-mcp": "bin/mcp-server.js"
+    "zoom-action-follow-through-mcp": "bin/mcp-server.js",
+    "zoom-action-follow-through-settings": "bin/settings-server.js"
   }
 }

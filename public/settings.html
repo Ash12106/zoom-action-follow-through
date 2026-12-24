@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Company settings · Zoom Action Follow-Through</title><style>
+*{box-sizing:border-box}body{font-family:Inter,system-ui,sans-serif;margin:0;background:#f4f6fb;color:#172033}main{max-width:980px;margin:auto;padding:28px 18px 60px}
+h1{font-size:clamp(28px,5vw,44px);margin:8px 0}.sub{color:#5b657a;line-height:1.55}.bar,.card{background:#fff;border:1px solid #dfe5f2;border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 8px 28px #17203312}
+.bar{display:flex;gap:12px;flex-wrap:wrap;align-items:end}label{display:block;font-size:13px;font-weight:700;margin:12px 0 6px}input,select{width:100%;padding:12px;border:1px solid #cbd5e6;border-radius:10px;font:inherit;background:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}button{border:0;border-radius:10px;padding:11px 16px;font-weight:750;cursor:pointer;background:#e8edf8;color:#172033}button.primary{background:#2563eb;color:#fff}button.danger{background:#fee2e2;color:#991b1b}button:disabled{opacity:.45;cursor:not-allowed}
+.badge{display:inline-block;padding:4px 9px;border-radius:999px;background:#dcfce7;color:#166534;font-size:12px;font-weight:800}.badge.off{background:#e5e7eb;color:#4b5563}.note{font-size:13px;color:#5b657a;line-height:1.5}.status{min-height:22px;font-weight:700}.ok{color:#15803d}.err{color:#b91c1c}code{background:#eef2ff;padding:2px 5px;border-radius:5px}
+</style></head><body><main>
+<p class="badge">Company workspace</p><h1>AI & connector settings</h1>
+<p class="sub">Add the AI and tools your company already uses. Secrets are sent once over HTTPS to your deployment, encrypted with AES-256-GCM, and never returned to the browser. Leave a saved secret blank to keep it.</p>
+<section class="bar"><div style="flex:1;min-width:220px"><label for="tenant">Workspace / tenant ID</label><input id="tenant" value="demo-company"></div>
+<button class="primary" id="load">Load settings</button><span id="role" class="note"></span></section>
+<p id="global" class="status" role="status"></p><div id="cards"></div>
+<section class="card"><h2>Roles</h2><p class="note"><b>Owner/Admin:</b> add, replace, test, and delete credentials. <b>Member:</b> view redacted settings and test. <b>Viewer:</b> view redacted settings only. Production role must come from your signed-in session/JWT on the server, never from this page.</p></section>
+</main><script>
+const $=s=>document.querySelector(s); let connectors=[],permissions=[];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path,opts={}){const r=await fetch(path,{headers:{'content-type':'application/json'},...opts});const d=await r.json();if(!r.ok)throw new Error(d.error||'Request failed');return d}
+function can(p){return permissions.includes(p)}
+function render(){$('#cards').innerHTML=connectors.map(c=>`<section class="card" data-id="${c.connectorId}">
+<div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><h2>${esc(c.name)}</h2><span class="badge ${c.configured?'':'off'}">${c.configured?'Configured':'Not configured'}</span></div>
+<div class="grid">${c.fields.map(f=>{const secret=f.type==='secret';const saved=secret&&c.secrets[f.id]?.configured;
+return `<div><label>${esc(f.id)}${f.required?' *':''}</label><input data-field="${f.id}" type="${secret?'password':f.type==='email'?'email':f.type==='url'?'url':'text'}"
+value="${secret?'':esc(c.values[f.id]||'')}" placeholder="${saved?'Saved securely — blank keeps it':secret?'Paste secret':'Enter '+esc(f.id)}" autocomplete="${secret?'new-password':'off'}" ${can('settings:write')?'':'disabled'}>
+${saved?'<p class="note">Encrypted secret saved. It cannot be viewed.</p>':''}</div>`}).join('')}</div>
+<div class="row"><button class="primary save" ${can('settings:write')?'':'disabled'}>Save securely</button>
+<button class="test" ${can('settings:test')&&c.configured?'':'disabled'}>Test connection</button>
+<button class="danger remove" ${can('settings:delete')&&c.configured?'':'disabled'}>Delete</button></div>
+<p class="status result" role="status"></p></section>`).join('');
+document.querySelectorAll('.card[data-id]').forEach(card=>{const id=card.dataset.id,result=card.querySelector('.result');
+card.querySelector('.save').onclick=async()=>{const values={};card.querySelectorAll('[data-field]').forEach(i=>values[i.dataset.field]=i.value);
+try{result.textContent='Encrypting and saving…';await api(`/api/tenants/${encodeURIComponent($('#tenant').value)}/settings/${id}`,{method:'PUT',body:JSON.stringify({values})});await load();$('#global').textContent=id+' saved securely.';$('#global').className='status ok'}catch(e){result.textContent=e.message;result.className='status result err'}};
+card.querySelector('.test').onclick=async()=>{try{result.textContent='Testing from server…';const d=await api(`/api/tenants/${encodeURIComponent($('#tenant').value)}/settings/${id}/test`,{method:'POST',body:'{}'});
+result.textContent=`${d.ok?'Connected':'Failed'} · HTTP ${d.status??'—'} · ${d.latencyMs} ms · ${d.message}`;result.className='status result '+(d.ok?'ok':'err')}catch(e){result.textContent=e.message;result.className='status result err'}};
+card.querySelector('.remove').onclick=async()=>{if(!confirm('Delete this connector and its encrypted secrets?'))return;
+try{await api(`/api/tenants/${encodeURIComponent($('#tenant').value)}/settings/${id}`,{method:'DELETE'});await load()}catch(e){result.textContent=e.message;result.className='status result err'}};});}
+async function load(){try{$('#global').textContent='Loading…';const d=await api(`/api/tenants/${encodeURIComponent($('#tenant').value)}/settings`);
+connectors=d.connectors;permissions=d.permissions;$('#role').textContent='Signed-in role: '+d.role;$('#global').textContent='';render()}catch(e){$('#global').textContent=e.message;$('#global').className='status err'}}
+$('#load').onclick=load;load();
+</script></body></html>

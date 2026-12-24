@@ -4,7 +4,7 @@
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
-![Tests](https://img.shields.io/badge/tests-50%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-61%20passing-brightgreen)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-blue)
 
 Every team has lived this: a Zoom call ends with clear decisions, a summary lands in a doc nobody reopens, and two weeks later the same items are discussed again because nobody owned them. AI notetakers are good at writing down what was said. They are not trackers.
@@ -169,6 +169,42 @@ const connectors = connectorsFromEnv(process.env);
 console.log(connectors.list());
 const calendar = connectors.get("calendar").createEvent(approvedProposal);
 ```
+
+
+## Company settings UI/API (encrypted BYOK + connectors)
+
+Companies get a settings page where an owner/admin adds the AI and connectors they already use: company AI, Jira, Zoom, workflow webhook, calendar webhook, Slack, Asana, Trello, and a custom MCP server.
+
+```bash
+# Generate a 32-byte master key and put it only in your deployment secret manager.
+node -e "import('./src/settings.js').then(m=>console.log(m.generateMasterKey()))"
+SETTINGS_MASTER_KEY=<base64-32-byte-key> npm run settings
+# open http://localhost:8787/settings
+```
+
+Security model:
+
+- Secrets are encrypted at rest with AES-256-GCM, a random IV per secret, and tenant + connector + field as authenticated data.
+- The API never returns a saved secret. The UI shows only `Configured`; leaving a secret blank keeps it, and only an explicit delete/null removes it.
+- URLs must use HTTPS, except localhost for Ollama/LM Studio development. URLs containing embedded credentials are rejected.
+- Roles: `owner`/`admin` can add, replace, test, and delete; `member` can view redacted settings and test; `viewer` can view redacted settings only.
+- Production must resolve `{ id, role }` from the signed-in session/JWT in `resolveActor`. Never trust a role sent by the browser. The bundled server's `DEV_ACTOR_*` actor is local development only.
+- Test Connection runs server-side with the decrypted secret, a timeout, and no redirect following. It returns only ok/status/latency/message.
+- Audit entries record actor, role, action, connector, time, and result, never secret values.
+- `FileSettingsStorage` writes atomically with owner-only permissions for a single-node deployment. For multi-instance production, implement the same storage interface over your database/KMS; keep `SETTINGS_MASTER_KEY` in a secret manager/KMS, not in the database or repo.
+
+API:
+
+```text
+GET    /api/tenants/:tenantId/settings
+GET    /api/tenants/:tenantId/settings/:connectorId
+PUT    /api/tenants/:tenantId/settings/:connectorId     { "values": { ... } }
+POST   /api/tenants/:tenantId/settings/:connectorId/test
+DELETE /api/tenants/:tenantId/settings/:connectorId
+GET    /api/tenants/:tenantId/settings/audit
+```
+
+Programmatic use: `CompanySettingsService`, `createSettingsApi`, and `createSettingsServer` are exported from the package root and `./settings`. `resolvedConfig(tenantId, connectorId)` is server-only; never send its result to a browser or MCP tool caller.
 
 ## External AI API (BYOK, company AI)
 

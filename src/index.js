@@ -16,3 +16,4 @@ export {importTasks,importOne} from "./workflow.js";
 export {detectFollowUpIntent,proposeFollowUp,proposeFollowUpFromLive,editFollowUpProposal,reviewFollowUpProposal,commitApprovedFollowUp,toZoomMeetingPayload,toFollowUpJiraPayload,toICS} from "./followup.js";
 export {JiraConnector,CalendarConnector,WorkflowConnector,ZoomConnector,ConnectorRegistry,connectorsFromEnv,assertNoSecrets} from "./connectors.js";
 export {McpServer,createMcpServer,MCP_TOOLS} from "./mcp.js";
+export {CompanySettingsService,MemorySettingsStorage,FileSettingsStorage,SecretBox,createSettingsApi,createSettingsServer,CONNECTOR_DEFINITIONS,ROLE_PERMISSIONS,SETTINGS_ROLES,generateMasterKey} from "./settings.js";
