@@ -48,8 +48,17 @@ function correctionEntries(corrections) {
   return Object.entries(corrections);
 }
 
+export function stripTranscriptMarkers(text) {
+  return String(text ?? "")
+    .replace(/\{[^}]+\}/g, " ")
+    .replace(/\[(?:inaudible|unclear|crosstalk|laughter|noise|silence)\]/gi, " ")
+    .replace(/\s+([,.!?;:])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 export function applyCorrections(text, corrections = {}) {
-  let cleaned = String(text ?? "");
+  let cleaned = stripTranscriptMarkers(text);
   const applied = [];
   const entries = [
     ...Object.entries(DEFAULT_CORRECTIONS),
@@ -242,6 +251,7 @@ export function scoreCaptionConfidence(segment = {}) {
     score = score === null ? wordScore : Math.min(score, wordScore);
     if (min < 0.6) reasons.push("at least one word was transcribed with low confidence");
   }
+  const measured = score !== null;
   if (score === null) score = 0.8;
   if (/\[inaudible\]|\(inaudible\)|\binaudible\b|\?\?\?|\[unclear\]|\[crosstalk\]/i.test(text)) {
     score = Math.min(score, 0.45);
@@ -265,7 +275,7 @@ export function scoreCaptionConfidence(segment = {}) {
   }
   score = round2(clamp01(score));
   if (score < 0.7) reasons.push("caption confidence is below 0.70");
-  return { confidence: score, level: score >= 0.85 ? "high" : score >= 0.7 ? "medium" : "low", reasons: [...new Set(reasons)] };
+  return { confidence: score, level: score >= 0.85 ? "high" : score >= 0.7 ? "medium" : "low", source: measured ? "measured" : "defaulted", measured, reasons: [...new Set(reasons)] };
 }
 
 export function assessTranscriptSegment(segment = {}, options = {}) {
@@ -292,6 +302,7 @@ export function assessTranscriptSegment(segment = {}, options = {}) {
     cleanedText,
     correctionsApplied,
     speaker: speaker.speaker,
+    confidenceSource: caption.source,
     confidence: {
       overall,
       caption: caption.confidence,
@@ -318,6 +329,7 @@ export function cleanTranscriptSegments(segments = [], options = {}) {
       needsReview: assessed.filter((s) => s.quality.needsReview).length,
       lowQuality: assessed.filter((s) => s.quality.quality === "low").length,
       correctionsApplied: assessed.reduce((n, s) => n + s.quality.correctionsApplied.length, 0),
+      unknownConfidence: assessed.filter((s) => s.quality.confidenceSource === "defaulted").length,
     },
   };
 }

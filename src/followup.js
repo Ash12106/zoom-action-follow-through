@@ -1,4 +1,4 @@
-import { resolveDue } from "./live.js";
+import { resolveDue, relativeMinutes } from "./live.js";
 import { importTasks } from "./workflow.js";
 
 const DAY = 86400000;
@@ -39,7 +39,11 @@ export function detectFollowUpIntent(text, { now = new Date() } = {}) {
   const tomorrow = /\btomorrow\b/i.test(clean);
   const weekday = clean.match(/\b(?:next\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/i);
 
-  if (isoDateTime) startsAt = validDate(isoDateTime[0].replace(" ", "T"), "follow-up date");
+  const relMin = relativeMinutes(clean);
+  const relativeNext = relMin !== null && /\bnext meeting\b/i.test(clean)
+    && /(?:before (?:our |the )?next meeting|next meeting in|in [^.]*\bnext meeting\b)/i.test(clean);
+  if (relativeNext) startsAt = new Date(base.getTime() + relMin * 60000);
+  else if (isoDateTime) startsAt = validDate(isoDateTime[0].replace(" ", "T"), "follow-up date");
   else if (inDays) startsAt = new Date(base.getTime() + Number(inDays[1]) * DAY);
   else if (inWeeks) startsAt = new Date(base.getTime() + Number(inWeeks[1]) * 7 * DAY);
   else if (tomorrow) startsAt = new Date(base.getTime() + DAY);
@@ -59,7 +63,8 @@ export function detectFollowUpIntent(text, { now = new Date() } = {}) {
   }
 
   startsAt = parseTime(clean, startsAt);
-  const duration = clean.match(/\b(\d+)\s*(?:min|mins|minutes)\b/i);
+  const durationText = relativeNext ? clean.replace(/\b(?:\d+|thirty|twenty|fifteen|forty-?five|sixty|half an hour)\s*(?:minutes?|mins?|hours?)?\s+before (?:our |the )?next meeting\b/i, "") : clean;
+  const duration = durationText.match(/\bfor\s+(\d+)\s*(?:min|mins|minutes)\b/i) || durationText.match(/\b(\d+)\s*(?:min|mins|minutes)\s+(?:meeting|call)\b/i);
   return {
     sourceText: clean,
     startsAt: startsAt.toISOString(),
@@ -74,6 +79,7 @@ function normalizeTasks(tasks = []) {
     title: String(task.title || task.decision || "").trim(),
     decision: task.decision || task.title || null,
     owner: typeof task.owner === "string" ? task.owner : task.owner?.name || null,
+    owners: Array.isArray(task.owners) ? task.owners : (task.owner ? [typeof task.owner === "string" ? task.owner : task.owner.name].filter(Boolean) : []),
     due: task.due ? String(task.due).slice(0, 10) : null,
     priority: task.priority || "normal",
     tags: task.tags || [],
@@ -117,7 +123,7 @@ export function proposeFollowUp({
   const durationMinutes = intent?.durationMinutes || defaultDurationMinutes;
   const attendees = [...new Set([
     ...participants,
-    ...normalizedTasks.map((task) => task.owner).filter(Boolean),
+    ...normalizedTasks.flatMap((task) => task.owners?.length ? task.owners : [task.owner]).filter(Boolean),
   ].map((person) => typeof person === "string" ? person : person.name || person.email).filter(Boolean))];
   const agenda = normalizedTasks.length
     ? normalizedTasks.map((task) => `Review: ${task.title}${task.owner ? ` (${task.owner})` : ""}${task.due ? `, due ${task.due}` : ""}`)
@@ -150,7 +156,7 @@ export function proposeFollowUpFromLive(live, options = {}) {
   return proposeFollowUp({
     meeting: { id: live.meetingId, title: options.title },
     transcript: live.transcript,
-    tasks: options.tasks || live.readyTasks(),
+    tasks: options.tasks || live.candidates.filter((c) => c.type === "action"),
     participants: options.participants || [...new Set(live.transcript.map((segment) => segment.speaker).filter(Boolean))],
     now: options.now,
     defaultDurationMinutes: options.defaultDurationMinutes,

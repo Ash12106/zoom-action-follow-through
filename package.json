@@ -18,7 +18,7 @@
     "mcp": "node bin/mcp-server.js"
   },
   "type": "module",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "bin": {
     "zoom-action-follow-through-mcp": "bin/mcp-server.js"
   }
