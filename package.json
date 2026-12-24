@@ -1,1 +1,19 @@
-{"description":"Capture Zoom meeting decisions with an owner and due date, carry unfinished items to the next meeting, plan reminders, and build Jira, Asana, Trello, and Slack export payloads.","engines":{"node":">=18"},"exports":{".":"./src/index.js"},"license":"MIT","main":"src/index.js","name":"zoom-action-follow-through","scripts":{"demo":"node examples/demo.js","test":"node --test"},"type":"module","version":"0.1.0"}
+{
+  "description": "Live Zoom meeting analysis, BYOK external AI task extraction, and Jira/company workflow import.",
+  "engines": {
+    "node": ">=18"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "license": "MIT",
+  "main": "src/index.js",
+  "name": "zoom-action-follow-through",
+  "scripts": {
+    "demo": "node examples/demo.js",
+    "test": "node --test",
+    "demo:live": "node examples/live-demo.js"
+  },
+  "type": "module",
+  "version": "0.2.0"
+}

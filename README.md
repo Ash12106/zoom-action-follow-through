@@ -4,14 +4,14 @@
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
-![Tests](https://img.shields.io/badge/tests-17%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-23%20passing-brightgreen)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-blue)
 
 Every team has lived this: a Zoom call ends with clear decisions, a summary lands in a doc nobody reopens, and two weeks later the same items are discussed again because nobody owned them. AI notetakers are good at writing down what was said. They are not trackers.
 
 This is the follow-through core that sits after the summary. It captures each decision with a named owner and a due date, carries unfinished items into the next recurring meeting so they cannot quietly die, works out which reminders are due, and builds ready-to-send payloads for Jira, Asana, Trello, and Slack.
 
-It is a small, dependency-free Node library (the engine a Zoom app, bot, or script hosts), not a hosted product. Nothing here calls the Zoom API, makes a network request, or holds an API key. Your host feeds in meetings and items, then sends the payloads with its own credentials. That split is deliberate: no keys in this code, no data leaving your machine.
+It is a small, dependency-free Node library (the engine a Zoom app, bot, or script hosts), not a hosted product. Live captions/transcript segments stream into the analyzer during the meeting. Optional external AI and workflow import use company-supplied credentials only (BYOK). No Ash/developer API keys are bundled, required, or stored.
 
 ## 30-second demo
 
@@ -34,6 +34,54 @@ Summary: { total: 5, open: 2, done: 1, cancelled: 0, carried: 2, overdue: 1, com
 ```
 
 The demo also prints the Slack digest payload and the Jira/Asana/Trello/Slack export payloads for the first carried item.
+
+
+## Live meeting analysis
+
+Feed Zoom live captions, chat, or transcript segments as they arrive:
+
+```js
+import { LiveMeetingAnalyzer } from "./src/index.js";
+const live = new LiveMeetingAnalyzer({ meetingId: "zoom_123", onCandidate: showInPanel });
+live.ingest({ speaker: "Ash", text: "Priya will ship pricing by tomorrow" });
+// ready task: Priya + due date; missing owner/due goes to needsReview(), never guessed
+console.log(live.readyTasks(), live.needsReview(), live.summary());
+```
+
+Duplicate caption segments are ignored. Decisions and explicit commitments become candidates in real time for host-panel confirmation.
+
+## External AI API (BYOK, company AI)
+
+Connect OpenAI, Azure/OpenAI-compatible gateways, Ollama/LM Studio, or any company endpoint exposing `/chat/completions`. The company supplies its own base URL, model, and key through its environment. No developer key is used.
+
+```bash
+cp .env.example .env
+# AI_BASE_URL=https://company-ai.example/v1
+# AI_MODEL=company-model
+# AI_API_KEY=company-key-only
+```
+
+```js
+import { ExternalAiConnector, aiConfigFromEnv } from "./src/index.js";
+const ai = new ExternalAiConnector(aiConfigFromEnv());
+const tasks = await ai.extractTasks(transcript, { meetingDate: "2026-12-24", participants: ["Ash", "Priya"] });
+```
+
+The key is sent only as an Authorization header to the configured company endpoint, never in prompts, payloads, logs, or storage. Local models can omit the key.
+
+## Import into Jira / company workflow
+
+```js
+import { importTasks } from "./src/index.js";
+await importTasks(live.readyTasks(), {
+  target: "jira",
+  config: { baseUrl: process.env.JIRA_BASE_URL, email: process.env.JIRA_EMAIL,
+    apiToken: process.env.JIRA_API_TOKEN, projectKey: process.env.JIRA_PROJECT_KEY }
+});
+// or target: "asana" | "trello" | "slack" | "webhook" for custom company workflows
+```
+
+Bulk import returns per-task success/failure so one bad item does not lose the meeting.
 
 ## Who it is for
 
@@ -92,8 +140,11 @@ src/store.js       meetings, action items, carry-over, summary, snapshots
 src/parse.js       ACTION line and transcript parsing
 src/reminders.js   due-now checks and reminder planning
 src/exporters.js   Jira, Asana, Trello, Slack payload builders
+src/live.js        live caption analysis, candidate extraction, review queue
+src/ai.js          BYOK external AI connector (OpenAI-compatible)
+src/workflow.js    Jira/Asana/Trello/Slack/webhook import
 src/index.js       public exports
-test/              node:test suites, one per module (17 tests)
+test/              node:test suites, one per module (23 tests)
 examples/demo.js   runnable end-to-end demo
 ```
 
@@ -101,8 +152,8 @@ Requires Node 18 or later. Zero dependencies.
 
 ## Honest limits (what this is not, yet)
 
-- No Zoom API or webhook integration, no live in-meeting capture UI. That is the host layer, and it is the next milestone, not a hidden feature.
-- No sending: reminders and exports are planned and built, not delivered.
+- Zoom Marketplace host app/panel packaging is separate; this core accepts live caption/transcript segments from that host.
+- Workflow import is implemented; reminder delivery remains host-scheduled.
 - No owner identity resolution across services (Jira accountId, Asana gid, Trello member id, Slack user id). The host passes those in.
 - No recurring-meeting discovery. The host says which meeting is next.
 
