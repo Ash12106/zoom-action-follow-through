@@ -21,4 +21,46 @@ export class ExternalAiConnector{
     if(!res.ok)throw new Error(`External AI request failed: ${res.status}`);
     const data=await res.json(); return parseAiTasks(data.choices?.[0]?.message?.content||'');
   }
+  async cleanupTranscript(segments,context={}){
+    const headers={'content-type':'application/json'}; if(this.config.apiKey)headers.authorization=`Bearer ${this.config.apiKey}`;
+    const res=await this.fetch(`${this.config.baseUrl}/chat/completions`,{method:'POST',headers,body:JSON.stringify({model:this.config.model,temperature:0,messages:[{role:'system',content:'You clean imperfect captions without inventing content.'},{role:'user',content:buildCleanupPrompt(segments,context)}]})});
+    if(!res.ok)throw new Error(`External AI cleanup failed: ${res.status}`);
+    const data=await res.json();
+    return parseAiCleanup(data.choices?.[0]?.message?.content||'', Array.isArray(segments)?segments:[{text:String(segments)}]);
+  }
+}
+
+export function buildCleanupPrompt(segments, context = {}) {
+  const list = (Array.isArray(segments) ? segments : [{ text: String(segments) }])
+    .map((s, i) => `${i}. [${s.speaker || "unknown"}] ${s.text || ""}`)
+    .join("\n");
+  const dictionary = context.corrections
+    ? Object.entries(context.corrections).map(([from, to]) => `${from} -> ${to}`).join("; ")
+    : "none";
+  return `Clean up imperfect live captions. Return JSON only: {"segments":[{"index":0,"speaker":"name or null","text":"","confidence":0,"corrections":[{"from":"","to":""}],"needsReview":true,"reviewReasons":[]}]}\nRules: fix only likely ASR errors (names, product terms, dates); never invent words, owners, dates, or commitments; keep [inaudible] where audio is unclear; mark needsReview when a name, date, number, or speaker is uncertain; preserve segment count and order. Participants: ${(context.participants || []).join(", ") || "unknown"}. Company dictionary: ${dictionary}.\nSegments:\n${list}`;
+}
+export function parseAiCleanup(content, originalSegments = []) {
+  const raw = typeof content === "string" ? content : JSON.stringify(content);
+  const json = raw.match(/\{[\s\S]*\}/)?.[0];
+  if (!json) throw new Error("AI cleanup response contained no JSON");
+  const parsed = JSON.parse(json);
+  const segments = Array.isArray(parsed) ? parsed : parsed.segments;
+  if (!Array.isArray(segments)) throw new Error("AI cleanup response segments must be an array");
+  return segments.map((s, i) => {
+    const original = originalSegments[s.index ?? i] || {};
+    const confidence = typeof s.confidence === "number"
+      ? Math.max(0, Math.min(1, s.confidence > 1 ? s.confidence / 100 : s.confidence))
+      : null;
+    return {
+      index: s.index ?? i,
+      speaker: s.speaker || original.speaker || null,
+      text: String(s.text || original.text || ""),
+      originalText: original.text || null,
+      confidence,
+      corrections: Array.isArray(s.corrections) ? s.corrections : [],
+      needsReview: Boolean(s.needsReview || confidence === null || confidence < 0.75),
+      reviewReasons: Array.isArray(s.reviewReasons) ? s.reviewReasons.map(String) : [],
+      source: "external-ai-cleanup",
+    };
+  });
 }

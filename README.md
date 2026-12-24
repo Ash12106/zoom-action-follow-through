@@ -4,7 +4,7 @@
 
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Node](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
-![Tests](https://img.shields.io/badge/tests-39%20passing-brightgreen)
+![Tests](https://img.shields.io/badge/tests-50%20passing-brightgreen)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-blue)
 
 Every team has lived this: a Zoom call ends with clear decisions, a summary lands in a doc nobody reopens, and two weeks later the same items are discussed again because nobody owned them. AI notetakers are good at writing down what was said. They are not trackers.
@@ -49,6 +49,35 @@ console.log(live.readyTasks(), live.needsReview(), live.summary());
 ```
 
 Duplicate caption segments are ignored. Decisions and explicit commitments become candidates in real time for host-panel confirmation.
+
+## Caption and transcript quality
+
+Live captions are often wrong: names get misheard, dates blur, speakers get mixed up. This core never silently trusts a bad caption.
+
+Every segment is scored before extraction:
+
+- **Confidence.** Caption/ASR confidence (0-1 or 0-100), per-word confidence, interim vs final captions, `[inaudible]`/`[unclear]` markers, filler, and repeated-word ASR errors all lower the score.
+- **Corrections dictionary.** Known mishearings are fixed (`jeera` -> `Jira`, `tomorow` -> `tomorrow`) and companies add their own terms, product names, and people. Every applied correction is recorded and flagged for reviewer confirmation.
+- **Fuzzy names.** A heard owner like `Preeya` matches participant `Priya`; a name that could match two participants is left unassigned instead of guessed.
+- **Fuzzy dates.** `frieday` is interpreted as Friday and `in too days` as 2 days, both held for review. Vague dates like `next week` are always needs-review.
+- **Speaker diarization uncertainty.** Unknown labels (`Speaker 2`), close speaker alternatives, and overlapping speech lower speaker confidence. A self-commitment ("I will...") from an unknown speaker cannot become a ready task because the owner is unknowable.
+- **Needs-review gate.** Low overall confidence, uncertain speaker/name/date, or any dictionary correction sends the candidate to `needsReview()` with plain-language `reviewReasons`. Only clean owner + due + quality items appear in `readyTasks()` and flow into Jira/workflow commit.
+
+```js
+const live = new LiveMeetingAnalyzer({
+  meetingId: "zoom_123",
+  participants: ["Priya", "Ash"],
+  corrections: { Ahoyaa: "Ahoya", "co pilot": "Copilot" },
+});
+live.ingest({
+  speaker: "Speaker 1", speakerConfidence: 0.5, confidence: 0.55,
+  text: "Preeya will ship the jeera board by frieday",
+});
+// owner fuzzy-matched to Priya, due interpreted as Friday,
+// but held in live.needsReview() with reasons, not readyTasks()
+```
+
+Batch cleanup without AI: `cleanTranscriptSegments(segments, { participants, corrections })`. With company AI (BYOK, same env config as extraction): `ai.cleanupTranscript(segments, { participants, corrections })` asks the company model to fix likely ASR errors only, keep `[inaudible]`, never invent owners/dates/commitments, and flag uncertain names, dates, numbers, and speakers. MCP exposes both as `clean_transcript` (local) and `cleanup_transcript_ai` (company env credentials only).
 
 ## Follow-up meeting proposal and reviewer approval
 
@@ -128,7 +157,7 @@ Example MCP client configuration:
 }
 ```
 
-MCP tools: `list_connectors`, `analyze_live_meeting`, `propose_follow_up`, `edit_follow_up`, `review_follow_up`, `commit_follow_up`, `jira_create_tasks`, `calendar_create_event`, and `workflow_send_event`.
+MCP tools: `list_connectors`, `analyze_live_meeting`, `clean_transcript`, `cleanup_transcript_ai`, `propose_follow_up`, `edit_follow_up`, `review_follow_up`, `commit_follow_up`, `jira_create_tasks`, `calendar_create_event`, and `workflow_send_event`.
 
 Typical flow: `analyze_live_meeting` -> reviewer uses `edit_follow_up` if needed -> `review_follow_up` with `approve` -> `commit_follow_up` with `target: "jira"` or `"workflow"`, optionally `createZoomMeeting: true` and `createCalendarEvent: true`. Unapproved proposals cannot be committed.
 
@@ -232,6 +261,7 @@ src/parse.js       ACTION line and transcript parsing
 src/reminders.js   due-now checks and reminder planning
 src/exporters.js   Jira, Asana, Trello, Slack payload builders
 src/live.js        live caption analysis, candidate extraction, review queue
+src/quality.js     caption confidence, corrections, fuzzy names/dates, diarization
 src/ai.js          BYOK external AI connector (OpenAI-compatible)
 src/workflow.js    Jira/Asana/Trello/Slack/webhook import
 src/followup.js    follow-up proposal, reviewer approval, Zoom/Jira/workflow commit
@@ -239,7 +269,7 @@ src/connectors.js  Jira, calendar, workflow, Zoom connector registry
 src/mcp.js         MCP tools and JSON-RPC handler
 bin/mcp-server.js  stdio MCP server
 src/index.js       public exports
-test/              node:test suites, one per module (39 tests)
+test/              node:test suites, one per module (50 tests)
 examples/demo.js   runnable end-to-end demo
 ```
 
@@ -251,6 +281,7 @@ Requires Node 18 or later. Zero dependencies.
 - Workflow import is implemented; reminder delivery remains host-scheduled.
 - No owner identity resolution across services (Jira accountId, Asana gid, Trello member id, Slack user id). The host passes those in.
 - No recurring-meeting discovery. The host says which meeting is next.
+- Caption quality handling reduces bad-caption damage; it cannot recover words the ASR never heard. Uncertain items wait for a human reviewer.
 - Follow-up dates are proposals until reviewer approval; calendar availability/conflict checking is host/company workflow responsibility.
 
 ## Roadmap

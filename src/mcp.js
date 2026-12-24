@@ -5,6 +5,8 @@ import {
   reviewFollowUpProposal,
 } from "./followup.js";
 import { LiveMeetingAnalyzer } from "./live.js";
+import { cleanTranscriptSegments } from "./quality.js";
+import { ExternalAiConnector, aiConfigFromEnv } from "./ai.js";
 
 const objectSchema = (properties = {}, required = []) => ({
   type: "object",
@@ -28,6 +30,25 @@ export const MCP_TOOLS = [
       timezone: { type: "string" },
       segments: { type: "array", items: { type: "object" } },
       participants: { type: "array", items: { type: "string" } },
+      corrections: { type: "object" },
+    }, ["segments"]),
+  },
+  {
+    name: "clean_transcript",
+    description: "Score caption confidence, apply corrections dictionary, fuzzy-match names/dates, flag speaker diarization uncertainty and needs-review segments. Local only, no AI call.",
+    inputSchema: objectSchema({
+      segments: { type: "array", items: { type: "object" } },
+      participants: { type: "array", items: { type: "string" } },
+      corrections: { type: "object" },
+    }, ["segments"]),
+  },
+  {
+    name: "cleanup_transcript_ai",
+    description: "Clean imperfect captions with the company BYOK AI from the MCP server environment (AI_BASE_URL/AI_MODEL/AI_API_KEY). Uncertain names, dates, and speakers are flagged needsReview, never invented.",
+    inputSchema: objectSchema({
+      segments: { type: "array", items: { type: "object" } },
+      participants: { type: "array", items: { type: "string" } },
+      corrections: { type: "object" },
     }, ["segments"]),
   },
   {
@@ -105,8 +126,10 @@ function textResult(value) {
 }
 
 export class McpServer {
-  constructor({ connectors = connectorsFromEnv(), name = "zoom-action-follow-through", version = "0.4.0" } = {}) {
+  constructor({ connectors = connectorsFromEnv(), name = "zoom-action-follow-through", version = "0.5.0", ai = null, env = process.env } = {}) {
     this.connectors = connectors;
+    this.ai = ai;
+    this.env = env;
     this.name = name;
     this.version = version;
   }
@@ -117,11 +140,12 @@ export class McpServer {
       case "list_connectors":
         return { connectors: this.connectors.list() };
       case "analyze_live_meeting": {
-        const live = new LiveMeetingAnalyzer({ meetingId: args.meetingId || "live-meeting" });
+        const live = new LiveMeetingAnalyzer({ meetingId: args.meetingId || "live-meeting", participants: args.participants || [], corrections: args.corrections || {} });
         live.ingestMany(args.segments || []);
         const { proposeFollowUpFromLive } = await import("./followup.js");
         return {
           summary: live.summary(),
+          transcript: live.transcript,
           readyTasks: live.readyTasks(),
           needsReview: live.needsReview(),
           followUpProposal: proposeFollowUpFromLive(live, {
@@ -130,6 +154,19 @@ export class McpServer {
             timezone: args.timezone,
           }),
         };
+      }
+      case "clean_transcript":
+        return cleanTranscriptSegments(args.segments || [], {
+          participants: args.participants || [],
+          corrections: args.corrections || {},
+        });
+      case "cleanup_transcript_ai": {
+        const ai = this.ai || new ExternalAiConnector(aiConfigFromEnv(this.env));
+        const segments = await ai.cleanupTranscript(args.segments || [], {
+          participants: args.participants || [],
+          corrections: args.corrections || {},
+        });
+        return { segments, needsReview: segments.filter((s) => s.needsReview).length };
       }
       case "propose_follow_up":
         return proposeFollowUp(args);

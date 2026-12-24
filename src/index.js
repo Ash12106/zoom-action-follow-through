@@ -10,7 +10,8 @@ export {
 } from "./exporters.js";
 export { parseActionLine, parseTranscript } from "./parse.js";
 export {LiveMeetingAnalyzer,extractFromUtterance,resolveDue} from "./live.js";
-export {ExternalAiConnector,aiConfigFromEnv,buildExtractionPrompt,parseAiTasks} from "./ai.js";
+export {ExternalAiConnector,aiConfigFromEnv,buildExtractionPrompt,parseAiTasks,buildCleanupPrompt,parseAiCleanup} from "./ai.js";
+export {DEFAULT_CORRECTIONS,applyCorrections,similarity,levenshtein,matchParticipantName,resolveFuzzyDue,assessSpeaker,scoreCaptionConfidence,assessTranscriptSegment,cleanTranscriptSegments,normalizeConfidence} from "./quality.js";
 export {importTasks,importOne} from "./workflow.js";
 export {detectFollowUpIntent,proposeFollowUp,proposeFollowUpFromLive,editFollowUpProposal,reviewFollowUpProposal,commitApprovedFollowUp,toZoomMeetingPayload,toFollowUpJiraPayload,toICS} from "./followup.js";
 export {JiraConnector,CalendarConnector,WorkflowConnector,ZoomConnector,ConnectorRegistry,connectorsFromEnv,assertNoSecrets} from "./connectors.js";
