@@ -44,7 +44,7 @@ Every segment is scored before extraction:
 - **Fuzzy names.** A heard owner like `Preeya` matches participant `Priya`; a name that could match two participants is left unassigned instead of guessed.
 - **Fuzzy dates.** `frieday` is interpreted as Friday and `in too days` as 2 days, both held for review. Vague dates like `next week` are always needs-review.
 - **Speaker diarization uncertainty.** Unknown labels (`Speaker 2`), close speaker alternatives, and overlapping speech lower speaker confidence. A self-commitment ("I will...") from an unknown speaker cannot become a ready task because the owner is unknowable.
-- **Needs-review gate.** Low overall confidence, uncertain speaker/name/date, or any dictionary correction sends the candidate to `needsReview()` with plain-language `reviewReasons`. Only clean owner + due + quality items appear in `readyTasks()` and flow into Jira/workflow commit.
+- **Needs-review gate.** Low overall confidence, uncertain speaker/name/date, or any dictionary correction sends the candidate to `needsReview()` with plain-language `reviewReasons`. Only clean owner + explicit due phrase in the same sentence + sentence-scoped quality items appear in `readyTasks()` and flow into Jira/workflow commit. Due dates and quality from other sentences in a long turn never make a task ready; narration/procedural commitments (presenting, showing slides, giving the floor, taking notes, scoring, greetings) are rejected, and hypothetical/question commitments stay in review.
 
 ```js
 const live = new LiveMeetingAnalyzer({

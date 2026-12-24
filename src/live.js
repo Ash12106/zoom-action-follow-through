@@ -1,4 +1,4 @@
-import { assessTranscriptSegment, matchParticipantName, resolveFuzzyDue, stripTranscriptMarkers } from "./quality.js";
+import { applyCorrections, assessSpeaker, assessTranscriptSegment, matchParticipantName, resolveFuzzyDue, scoreCaptionConfidence, stripTranscriptMarkers } from "./quality.js";
 const DAY = 86400000;
 const NUMBER_WORDS = { a:1, an:1, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, fifteen:15, twenty:20, thirty:30, forty:40, fortyfive:45, "forty-five":45, fifty:50, sixty:60, ninety:90 };
 const DISCOURSE = new Set(["yeah","okay","ok","so","right","sorry","well","um","uh","cool","fabulous","excellent","wood","thanks","thank","now","then","actually","basically","maybe","probably","we","i","you","they","it","he","she","this","that","there"]);
@@ -34,6 +34,58 @@ export function splitSentences(text) {
     .filter(Boolean);
 }
 
+const DUE_VALUE = String.raw`(?:today|tomorrow|tomorow|tomarrow|sunday|monday|tuesday|wednesday|thursday|friday|saturday|20\d\d-\d\d-\d\d|in\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+days?)`;
+const EXPLICIT_DUE = new RegExp(String.raw`\b(?:by|before|on|due(?:\s+on|\s+by)?|deadline(?:\s+is)?|no\s+later\s+than)\s+(${DUE_VALUE})\b`, "i");
+const EXPLICIT_RELATIVE_DUE = /\bin\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+days?\b/i;
+
+export function hasExplicitDue(sentence) {
+  const s = String(sentence ?? "");
+  return EXPLICIT_DUE.test(s) || EXPLICIT_RELATIVE_DUE.test(s)
+    || /\b(?:by|before|on|due(?:\s+on|\s+by)?)\s+[a-z]+\b/i.test(s) && resolveFuzzyDue(s).needsReview && Boolean(resolveFuzzyDue(s).due);
+}
+
+const NARRATION_TITLE = /^(?:be\s+\w+ing|have\s+a\s+chance\s+to|give\s+(?:the\s+floor|it\s+a\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b)|go\s+for\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b|take\s+notes|see\s+you|thank|welcome|present|show|explain|talk\s+(?:about|through)|go\s+through|look\s+at|scroll|click|draw|rub\s+that|use\s+the\s+whiteboard|open\s+(?:the|this|that)\s+(?:slide|slides|deck|presentation|document)|answer\s+the\s+question|temporarily\s+chair|chair\s+(?:while|the\s+meeting)|split(?:ting)?\s+(?:my\s+)?time|remind\s+the\s+member\s+to\s+look)\b/i;
+
+export function isNarrationOrProcedural(title, sentence = "") {
+  const t = String(title ?? "").trim();
+  if (NARRATION_TITLE.test(t)) return true;
+  if (/\b(?:give\s+the\s+floor|take\s+notes\s+during\s+this\s+meeting|see\s+you\s+later)\b/i.test(sentence)) return true;
+  return false;
+}
+
+function sentenceQualityFor(sentence, { speaker, at, participants = [], quality = null, segment = null, corrections = {}, reviewThreshold = 0.75 } = {}) {
+  const baseSegment = segment || { speaker };
+  const sentenceWords = new Set(sentence.toLowerCase().replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter(Boolean));
+  const words = Array.isArray(baseSegment.words)
+    ? baseSegment.words.filter((w) => sentenceWords.has(String(w.word ?? w.text ?? "").toLowerCase().replace(/[^a-z0-9]/g, "")))
+    : undefined;
+  const caption = scoreCaptionConfidence({ ...baseSegment, text: sentence, words: words?.length ? words : undefined });
+  const speakerAssessment = quality?.speakerAssessment || assessSpeaker({ ...baseSegment, speaker }, participants);
+  const fromWhole = (quality?.correctionsApplied || []).filter((c) => sentence.toLowerCase().includes(String(c.to).toLowerCase()));
+  const correctionsApplied = fromWhole.length ? fromWhole : applyCorrections(sentence, corrections).correctionsApplied;
+  const dueCandidate = resolveFuzzyDue(sentence, at);
+  const reasons = [...caption.reasons, ...speakerAssessment.reasons];
+  if (correctionsApplied.length) reasons.push(`applied ${correctionsApplied.length} dictionary correction(s); reviewer should confirm`);
+  if (dueCandidate.needsReview) reasons.push(`due date heard as "${dueCandidate.matched}" needs confirmation`);
+  const overall = Math.round(Math.max(0, Math.min(1,
+    caption.confidence * 0.6 + speakerAssessment.confidence * 0.25
+    + (dueCandidate.due ? dueCandidate.confidence : 0.8) * 0.15
+    - correctionsApplied.length * 0.03)) * 100) / 100;
+  return {
+    originalText: sentence,
+    cleanedText: sentence,
+    correctionsApplied,
+    speaker: speakerAssessment.speaker,
+    confidenceSource: caption.source,
+    confidence: { overall, caption: caption.confidence, speaker: speakerAssessment.confidence, date: dueCandidate.due ? dueCandidate.confidence : null },
+    quality: overall >= 0.85 ? "high" : overall >= reviewThreshold ? "medium" : "low",
+    dueCandidate,
+    speakerAssessment,
+    needsReview: overall < reviewThreshold || speakerAssessment.needsReview || dueCandidate.needsReview || correctionsApplied.length > 0,
+    reviewReasons: [...new Set(reasons)],
+  };
+}
+
 function participantAliases(participants = []) {
   const out = [];
   for (const name of participants) {
@@ -62,11 +114,16 @@ function cleanTask(task) {
 function makeCandidate({type="action", title, owner=null, owners=null, due, speaker, at, quality, clean, extraReasons=[], baseConfidence=0.75}) {
   const reviewReasons = [...(quality?.reviewReasons || []), ...extraReasons];
   const fuzzyDue = quality?.dueCandidate || resolveFuzzyDue(clean, at);
+  const explicitDue = due === undefined && hasExplicitDue(clean);
   let resolvedDue = due !== undefined ? due : (resolveDue(clean, at) || fuzzyDue.due);
   if (type === "action") {
     if (!owner && !owners?.length) reviewReasons.push("owner is missing or uncertain");
     if (!resolvedDue) reviewReasons.push("due date is missing or uncertain");
+    else if (!explicitDue && !reviewReasons.some((r)=>r.includes("due date"))) reviewReasons.push("due date is not explicit in the same sentence");
     if (fuzzyDue.needsReview && resolvedDue && !reviewReasons.some((r)=>r.includes("due date"))) reviewReasons.push(`due date heard as "${fuzzyDue.matched}" needs confirmation`);
+    if (/\?/.test(clean) || /\b(?:if|would|could|maybe|probably|might)\b/i.test(clean)) reviewReasons.push("commitment is hypothetical or phrased as a question");
+    if (cleanTask(title).split(/\s+/).filter(Boolean).length <= 1) reviewReasons.push("task title is too vague");
+    if (clean.split(/\s+/).filter(Boolean).length > 50) reviewReasons.push("source sentence is unusually long; reviewer should confirm the task");
   } else {
     resolvedDue = resolvedDue || null;
     reviewReasons.push("decision needs reviewer confirmation");
@@ -76,7 +133,7 @@ function makeCandidate({type="action", title, owner=null, owners=null, due, spea
   return {
     type, title: cleanTask(title), decision: type === "decision" ? cleanTask(title) : clean,
     owner: owner || (owners?.length ? owners.join(" + ") : null), owners: owners || (owner ? [owner] : []),
-    due: resolvedDue, sourceText: quality?.originalText || clean, cleanedText: clean,
+    due: resolvedDue, explicitDue: type === "action" ? explicitDue : false, sourceText: clean, cleanedText: clean,
     speaker: speaker || null, at: new Date(at).toISOString(), confidence,
     quality: quality || null,
     needsReview: Boolean(type === "decision" || !resolvedDue || !(owner || owners?.length) || quality?.needsReview || uniqueReasons.length),
@@ -97,12 +154,14 @@ function decisionCandidates(sentence, ctx) {
   return out;
 }
 
-export function extractAllFromUtterance({ speaker, text, at = new Date(), participants = [], quality = null, implicitDue = null } = {}) {
+export function extractAllFromUtterance({ speaker, text, at = new Date(), participants = [], quality = null, segment = null, corrections = {}, reviewThreshold = 0.75, implicitDue = null } = {}) {
   if (!text) return [];
   const aliases = participantAliases(participants);
   const out = [];
-  for (const sentence of splitSentences(text)) {
-    const ctx = { speaker, at, quality, clean: sentence };
+  for (const rawSentence of splitSentences(text)) {
+    const sentence = quality ? rawSentence : applyCorrections(rawSentence, corrections).text;
+    const sentenceQuality = sentenceQualityFor(sentence, { speaker, at, participants, quality, segment, corrections, reviewThreshold });
+    const ctx = { speaker, at, quality: sentenceQuality, clean: sentence };
     out.push(...decisionCandidates(sentence, ctx));
 
     const relMin = relativeMinutes(sentence);
@@ -192,7 +251,10 @@ export function extractAllFromUtterance({ speaker, text, at = new Date(), partic
   }
   // Dedupe within utterance
   const seen = new Set();
-  return out.filter((c)=>{ const k=`${c.type}|${c.owner}|${c.title.toLowerCase()}`; if(seen.has(k)) return false; seen.add(k); return true; });
+  return out.filter((c)=>{
+    if (c.type === "action" && isNarrationOrProcedural(c.title, c.sourceText)) return false;
+    const k=`${c.type}|${c.owner}|${c.title.toLowerCase()}`; if(seen.has(k)) return false; seen.add(k); return true;
+  });
 }
 
 export function extractFromUtterance(args = {}) {
@@ -221,7 +283,7 @@ export class LiveMeetingAnalyzer {
       this.nextMeetingAt = new Date(new Date(at).getTime() + relMin * 60000).toISOString();
       this.implicitDue = this.nextMeetingAt.slice(0,10);
     }
-    const found = extractAllFromUtterance({ speaker, text: quality.cleanedText, at, participants: this.participants, quality, implicitDue: this.implicitDue });
+    const found = extractAllFromUtterance({ speaker, text: quality.cleanedText, at, participants: this.participants, quality, segment: { ...segment, speaker }, corrections: this.corrections, reviewThreshold: this.reviewThreshold, implicitDue: this.implicitDue });
     const fresh = [];
     for (const candidate of found) {
       const ck = `${candidate.type}|${candidate.owner}|${candidate.title.toLowerCase()}`;
@@ -231,7 +293,7 @@ export class LiveMeetingAnalyzer {
     return fresh[0] || null;
   }
   ingestMany(segments) { return segments.map((s) => this.ingest(s)).filter(Boolean); }
-  readyTasks() { return this.candidates.filter((c) => c.type === "action" && c.owner && c.due && !c.needsReview); }
+  readyTasks() { return this.candidates.filter((c) => c.type === "action" && c.owner && c.due && c.explicitDue && !c.needsReview); }
   needsReview() { return this.candidates.filter((c) => c.needsReview); }
   decisions() { return this.candidates.filter((c) => c.type === "decision"); }
   summary() {
