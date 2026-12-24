@@ -8,7 +8,7 @@ h1{font-size:clamp(28px,5vw,44px);margin:8px 0}.sub{color:#5b657a;line-height:1.
 </style></head><body><main>
 <p class="badge">Company workspace</p><h1>AI & connector settings</h1>
 <p class="sub">Add the AI and tools your company already uses. Secrets are sent once over HTTPS to your deployment, encrypted with AES-256-GCM, and never returned to the browser. Leave a saved secret blank to keep it.</p>
-<section class="bar"><div style="flex:1;min-width:220px"><label for="tenant">Workspace / tenant ID</label><input id="tenant" value="demo-company"></div>
+<section class="bar"><div style="flex:1;min-width:220px"><label for="tenant">Workspace / tenant ID</label><input id="tenant" placeholder="your-workspace-id" autocomplete="off"></div>
 <button class="primary" id="load">Load settings</button><span id="role" class="note"></span></section>
 <p id="global" class="status" role="status"></p><div id="cards"></div>
 <section class="card"><h2>Roles</h2><p class="note"><b>Owner/Admin:</b> add, replace, test, and delete credentials. <b>Member:</b> view redacted settings and test. <b>Viewer:</b> view redacted settings only. Production role must come from your signed-in session/JWT on the server, never from this page.</p></section>
